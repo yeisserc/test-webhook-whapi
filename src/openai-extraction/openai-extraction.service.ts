@@ -19,6 +19,18 @@ type QueryCostInfo = {
   estimatedCostUsd: number | null;
 };
 
+const TRANSFER_EXTRACTION_PROMPT = [
+  'Extrae el monto y la referencia de un comprobante de pago móvil o transferencia bancaria de Venezuela.',
+  'Responde solamente JSON válido, sin markdown ni texto extra, con esta forma exacta: {"amount": number|null, "reference": string|null}.',
+  'amount es el monto transferido en bolívares. Usa punto decimal y no uses separador de miles: 18.570,91 Bs es 18570.91. No uses saldo, comisión ni un monto en dólares.',
+  'reference es el identificador numérico de esa operación, el que el banco usa para ubicar el movimiento. Puede llamarse Referencia, Nro. de referencia, Número de referencia, Operación, Nro. de operación, Número de operación, Confirmación, Serial, Secuencia, Comprobante o Nro. de control.',
+  'Devuelve solo los dígitos de reference y conserva los ceros a la izquierda.',
+  'Si hay varios números, elige el que está junto a una de esas etiquetas. No uses la cédula o el RIF (Identificación), el teléfono (Origen o Destino, suele empezar por 04), la cuenta (a menudo enmascarada con *), la fecha ni el saldo.',
+  'El concepto, la descripción y el motivo nunca son la referencia, aunque el texto sea "pago".',
+  'Ejemplo: en un PagomóvilBDV, Operación 008212917044 y Concepto "pago" dan {"amount": 18570.91, "reference": "008212917044"}.',
+  'Si no hay un número de operación claro, usa null. No inventes valores.',
+].join(' ');
+
 @Injectable()
 export class OpenaiExtractionService {
   private readonly logger = new Logger(OpenaiExtractionService.name);
@@ -58,8 +70,7 @@ export class OpenaiExtractionService {
             content: [
               {
                 type: 'input_text',
-                text:
-                  'Extrae datos de un screenshot de transferencia bancaria y responde solamente JSON con este formato exacto: {"amount": number|null, "reference": string|null}. Si no encuentras un valor, usa null. No incluyas texto adicional.',
+                text: TRANSFER_EXTRACTION_PROMPT,
               },
               {
                 type: 'input_image',
@@ -107,15 +118,12 @@ export class OpenaiExtractionService {
     try {
       const parsed = JSON.parse(jsonSnippet) as {
         amount?: number | string | null;
-        reference?: string | null;
+        reference?: string | number | null;
       };
 
       return {
         amount: this.normalizeAmount(parsed.amount),
-        reference:
-          typeof parsed.reference === 'string' && parsed.reference.trim().length > 0
-            ? parsed.reference.trim()
-            : null,
+        reference: this.normalizeReference(parsed.reference),
       };
     } catch {
       return {
@@ -128,6 +136,19 @@ export class OpenaiExtractionService {
   private findJsonObject(text: string) {
     const match = text.match(/\{[\s\S]*\}/);
     return match ? match[0] : null;
+  }
+
+  private normalizeReference(reference: string | number | null | undefined) {
+    if (typeof reference === 'number' && Number.isFinite(reference)) {
+      reference = String(Math.trunc(reference));
+    }
+
+    if (typeof reference !== 'string') {
+      return null;
+    }
+
+    const digits = reference.replace(/\D/g, '');
+    return digits.length >= 6 ? digits : null;
   }
 
   private normalizeAmount(amount: number | string | null | undefined) {
