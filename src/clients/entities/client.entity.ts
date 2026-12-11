@@ -32,9 +32,6 @@ export class Client {
   @Column({ type: 'varchar', length: 120, nullable: true })
   lastName!: string | null;
 
-  @Column({ type: 'varchar', length: 120, nullable: true })
-  nickname!: string | null;
-
   @Column({ type: 'varchar', length: 4, default: '58' })
   countryCode!: string;
 
