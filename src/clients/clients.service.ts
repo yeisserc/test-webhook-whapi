@@ -135,7 +135,6 @@ export class ClientsService {
         id: client.id,
         firstName: client.firstName,
         lastName: client.lastName,
-        nickname: client.nickname,
         phoneCode: client.phoneCode,
         phoneNumber: client.phoneNumber,
       },
@@ -148,7 +147,6 @@ export class ClientsService {
 
     const firstName = payload.firstName?.trim();
     const lastName = payload.lastName?.trim();
-    const nickname = payload.nickname?.trim();
     const countryCode = payload.countryCode?.trim();
 
     if (!firstName) {
@@ -170,7 +168,6 @@ export class ClientsService {
       userId: payload.userId,
       firstName,
       lastName: lastName || null,
-      nickname: nickname || null,
       countryCode: countryCode || '58',
       phoneCode,
       phoneNumber,
@@ -198,11 +195,6 @@ export class ClientsService {
     if (payload.lastName !== undefined) {
       const lastName = payload.lastName?.trim() ?? '';
       client.lastName = lastName || null;
-    }
-
-    if (payload.nickname !== undefined) {
-      const nickname = payload.nickname.trim();
-      client.nickname = nickname || null;
     }
 
     if (payload.countryCode !== undefined) {
