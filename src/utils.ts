@@ -1,3 +1,10 @@
+/** Diferencia máxima, en bolívares, entre el monto pagado y la cuota. */
+export const PAYMENT_AMOUNT_TOLERANCE_BS = 100;
+
+export function amountDifferenceExceedsTolerance(actual: number, expected: number): boolean {
+	return Math.abs(actual - expected) > PAYMENT_AMOUNT_TOLERANCE_BS;
+}
+
 export function extractAmountFromText(text: string): number | null {
 	if (!text || typeof text !== 'string') {
 		return null;

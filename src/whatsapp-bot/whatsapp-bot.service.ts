@@ -20,7 +20,7 @@ import { PAYMENT_BANK_LABELS } from '../users/payment-bank.enum';
 import { MailService } from '../mail/mail.service';
 import { WhatsappStatusGateway } from './whatsapp-status.gateway';
 import { SupabaseStorageService } from '../storage/supabase-storage.service';
-import { extractAmountFromText } from '../utils';
+import { amountDifferenceExceedsTolerance, extractAmountFromText } from '../utils';
 
 const MAX_BANK_VERIFICATION_ATTEMPTS = 100;
 
@@ -610,9 +610,8 @@ export class WhatsappBotService {
 
       const paymentAmount = Number(Number(payment.amount).toFixed(2));
       const expectedAmountBs = Number(Number(collectionSend.amountBs).toFixed(2));
-      const difference = Number(Math.abs(paymentAmount - expectedAmountBs).toFixed(2));
 
-      if (difference > 0.01) {
+      if (amountDifferenceExceedsTolerance(paymentAmount, expectedAmountBs)) {
         await this.rejectPaymentForAmountMismatch(payment, paymentAmount, expectedAmountBs);
         return;
       }
@@ -719,9 +718,8 @@ export class WhatsappBotService {
 
     const paymentAmount = Number(Number(payment.amount).toFixed(2));
     const expectedAmountBs = Number(Number(collectionSend.amountBs).toFixed(2));
-    const difference = Number(Math.abs(paymentAmount - expectedAmountBs).toFixed(2));
 
-    if (difference > 0.01) {
+    if (amountDifferenceExceedsTolerance(paymentAmount, expectedAmountBs)) {
       await this.rejectPaymentForAmountMismatch(payment, paymentAmount, expectedAmountBs);
       return false;
     }
@@ -928,7 +926,7 @@ export class WhatsappBotService {
       ),
     ];
     const amountMatches = amounts.some(
-      (amount) => Math.abs(Number(amount) - expected) <= 0.01,
+      (amount) => !amountDifferenceExceedsTolerance(Number(amount), expected),
     );
 
     if (amounts.length === 0 || amountMatches) {
