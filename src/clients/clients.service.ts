@@ -101,6 +101,7 @@ export class ClientsService {
           currentDebt: collection.currentDebt,
           installments: collection.installments,
           currentInstallment: collection.currentInstallment,
+          skippedInstallments: collection.skippedInstallments,
           createdAt: collection.createdAt,
           sends: sends.map((send) => ({
             id: send.id,
