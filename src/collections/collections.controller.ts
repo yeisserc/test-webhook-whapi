@@ -59,4 +59,15 @@ export class CollectionsController {
   sendCharge(@Param('id', createUuidPipe()) id: string) {
     return this.whatsappBotService.sendManualCharge(id);
   }
+
+  /**
+   * Cierra la cuota en curso cuando el comprobante llegó al usuario y no al bot.
+   */
+  @Post(':id/mark-paid')
+  markPaid(
+    @Param('id', createUuidPipe()) id: string,
+    @Body() body: { installmentNumber?: number },
+  ) {
+    return this.whatsappBotService.markCurrentInstallmentPaid(id, body?.installmentNumber);
+  }
 }

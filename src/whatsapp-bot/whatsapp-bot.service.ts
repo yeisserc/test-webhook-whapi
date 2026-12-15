@@ -208,6 +208,112 @@ export class WhatsappBotService {
   }
 
   /**
+   * El cliente envió el comprobante al usuario, no al bot.
+   * Cierra la cuota en curso como pagada y detiene los recordatorios.
+   */
+  async markCurrentInstallmentPaid(
+    collectionId: string,
+    expectedInstallment?: number,
+  ): Promise<{
+    collectionId: string;
+    installmentNumber: number;
+    amountUsd: number;
+    currentInstallment: number;
+    currentDebt: number;
+  }> {
+    return this.paymentRepository.manager.transaction(async (manager) => {
+      const collection = await manager.findOne(Collection, {
+        where: { id: collectionId },
+      });
+
+      if (!collection) {
+        throw new BadRequestException('Cobranza no encontrada');
+      }
+
+      if (Number(collection.currentDebt) <= 0 || collection.currentInstallment > collection.installments) {
+        throw new BadRequestException('Esta cobranza ya está saldada.');
+      }
+
+      if (this.collectionsService.isInstallmentSkipped(collection, collection.currentInstallment)) {
+        throw new BadRequestException('Esta cuota no se cobra.');
+      }
+
+      const installmentNumber = Number(collection.currentInstallment);
+      if (
+        expectedInstallment !== undefined &&
+        Number.isInteger(Number(expectedInstallment)) &&
+        Number(expectedInstallment) !== installmentNumber
+      ) {
+        throw new BadRequestException('Esta cuota ya cambió. Actualiza la página e inténtalo de nuevo.');
+      }
+
+      const sends = await manager.find(CollectionSend, {
+        where: { collectionId: collection.id, installmentNumber },
+        relations: { payments: true },
+      });
+
+      const installments = Number(collection.installments);
+      const installmentAmount = Number((Number(collection.totalDebt) / installments).toFixed(2));
+      const isLast = installmentNumber >= installments;
+      const amountUsd = isLast
+        ? Number(collection.currentDebt)
+        : Math.min(installmentAmount, Number(collection.currentDebt));
+      const manualNote =
+        'Marcado como pagado por el usuario. El comprobante se recibió fuera del bot.';
+
+      if (sends.some((send) => (send.payments ?? []).some((payment) => payment.status === 'verified'))) {
+        throw new BadRequestException('Esta cuota ya está pagada.');
+      }
+
+      for (const send of sends) {
+        const payments = send.payments ?? [];
+        const pending = payments.filter((payment) => payment.status === 'pending');
+        if (pending.length > 0) {
+          for (const payment of pending) {
+            payment.status = 'verified';
+            payment.verifiedAt = new Date();
+            payment.nextVerificationAt = null;
+            payment.notes = payment.notes ? `${payment.notes}. ${manualNote}` : manualNote;
+            await manager.save(payment);
+          }
+          continue;
+        }
+
+        await manager.save(
+          manager.create(Payment, {
+            collectionSendId: send.id,
+            amount: Number(send.amountBs),
+            installmentNumber,
+            referenceNumber: null,
+            screenshotUrl: null,
+            status: 'verified',
+            notes: manualNote,
+            verificationAttempts: 0,
+            nextVerificationAt: null,
+            verifiedAt: new Date(),
+          }),
+        );
+      }
+
+      collection.currentInstallment = installmentNumber + 1;
+      collection.currentDebt = Math.max(0, Number((Number(collection.currentDebt) - amountUsd).toFixed(2)));
+      await manager.save(collection);
+
+      this.logger.log(
+        `Cuota ${installmentNumber} de la cobranza ${collection.id} marcada como pagada por el usuario (${amountUsd} USD).`,
+      );
+
+      return {
+        collectionId: collection.id,
+        installmentNumber,
+        amountUsd,
+        currentInstallment: collection.currentInstallment,
+        currentDebt: collection.currentDebt,
+      };
+    });
+  }
+
+  /**
    * Procesa el payload real del webhook de Meta
    */
   async handleMetaWebhook(payload: MetaWebhookPayload): Promise<void> {
