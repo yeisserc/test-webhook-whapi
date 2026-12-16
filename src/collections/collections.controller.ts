@@ -8,6 +8,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
+import { ClientsService } from '../clients/clients.service';
 import { createUuidPipe } from '../common/uuid.pipe';
 import { WhatsappBotService } from '../whatsapp-bot/whatsapp-bot.service';
 import { CollectionsService } from './collections.service';
@@ -18,6 +19,7 @@ import type { UpdateCollectionDto } from './dto/update-collection.dto';
 export class CollectionsController {
   constructor(
     private readonly collectionsService: CollectionsService,
+    private readonly clientsService: ClientsService,
     private readonly whatsappBotService: WhatsappBotService,
   ) {}
 
@@ -27,6 +29,11 @@ export class CollectionsController {
     @Query('userId') userId?: string,
   ) {
     return this.collectionsService.findAll({ clientId, userId });
+  }
+
+  @Get(':id/payment-history')
+  getPaymentHistory(@Param('id', createUuidPipe()) id: string) {
+    return this.clientsService.getCollectionPaymentHistory(id);
   }
 
   @Get(':id')

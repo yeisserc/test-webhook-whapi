@@ -64,82 +64,96 @@ export class ClientsService {
 
   async getPaymentHistory(clientId: string) {
     const client = await this.findOne(clientId);
-
     const collections = await this.collectionsRepository.find({
       where: { clientId },
       order: { createdAt: 'DESC' },
     });
 
-    const history = await Promise.all(
-      collections.map(async (collection) => {
-        const sends = await this.collectionSendsRepository.find({
-          where: { collectionId: collection.id },
-          order: { sentAt: 'DESC', installmentNumber: 'DESC' },
-        });
+    return {
+      client: this.toHistoryClient(client),
+      collections: await Promise.all(collections.map((collection) => this.toCollectionHistory(collection))),
+    };
+  }
 
-        const sendIds = sends.map((send) => send.id);
-        const payments = sendIds.length
-          ? await this.paymentsRepository.find({
-              where: { collectionSendId: In(sendIds) },
-              order: { createdAt: 'DESC' },
-            })
-          : [];
-
-        const paymentsBySendId = payments.reduce<Record<string, Payment[]>>((acc, payment) => {
-          const key = payment.collectionSendId;
-          if (!acc[key]) acc[key] = [];
-          acc[key].push(payment);
-          return acc;
-        }, {});
-
-        return {
-          id: collection.id,
-          concept: collection.concept,
-          frequency: collection.frequency,
-          collectionDay: collection.collectionDay,
-          totalDebt: collection.totalDebt,
-          currentDebt: collection.currentDebt,
-          installments: collection.installments,
-          currentInstallment: collection.currentInstallment,
-          skippedInstallments: collection.skippedInstallments,
-          createdAt: collection.createdAt,
-          sends: sends.map((send) => ({
-            id: send.id,
-            sentAt: send.sentAt,
-            installmentNumber: send.installmentNumber,
-            amountUsd: send.amountUsd,
-            amountBs: send.amountBs,
-            currency: send.currency,
-            whatsappStatus: send.whatsappStatus ?? 'sent',
-            whatsappStatusAt: send.whatsappStatusAt ?? null,
-            whatsappError: send.whatsappError ?? null,
-            payments: (paymentsBySendId[send.id] ?? []).map((payment) => ({
-              id: payment.id,
-              amount: payment.amount,
-              installmentNumber: payment.installmentNumber,
-              referenceNumber: payment.referenceNumber,
-              screenshotUrl: payment.screenshotUrl
-                ? `payments/${payment.id}/screenshot`
-                : null,
-              status: payment.status,
-              notes: payment.notes,
-              createdAt: payment.createdAt,
-              verifiedAt: payment.verifiedAt,
-            })),
-          })),
-        };
-      }),
-    );
+  async getCollectionPaymentHistory(collectionId: string) {
+    const collection = await this.collectionsRepository.findOne({
+      where: { id: collectionId },
+      relations: { client: true },
+    });
+    if (!collection?.client) {
+      throw new NotFoundException('Cobranza no encontrada.');
+    }
 
     return {
-      client: {
-        id: client.id,
-        firstName: client.firstName,
-        lastName: client.lastName,
-        phoneCode: client.phoneCode,
-        phoneNumber: client.phoneNumber,
-      },
-      collections: history,
+      client: this.toHistoryClient(collection.client),
+      collections: [await this.toCollectionHistory(collection)],
+    };
+  }
+
+  private toHistoryClient(client: Client) {
+    return {
+      id: client.id,
+      firstName: client.firstName,
+      lastName: client.lastName,
+      phoneCode: client.phoneCode,
+      phoneNumber: client.phoneNumber,
+    };
+  }
+
+  private async toCollectionHistory(collection: Collection) {
+    const sends = await this.collectionSendsRepository.find({
+      where: { collectionId: collection.id },
+      order: { sentAt: 'DESC', installmentNumber: 'DESC' },
+    });
+
+    const sendIds = sends.map((send) => send.id);
+    const payments = sendIds.length
+      ? await this.paymentsRepository.find({
+          where: { collectionSendId: In(sendIds) },
+          order: { createdAt: 'DESC' },
+        })
+      : [];
+
+    const paymentsBySendId = payments.reduce<Record<string, Payment[]>>((acc, payment) => {
+      const key = payment.collectionSendId;
+      if (!acc[key]) acc[key] = [];
+      acc[key].push(payment);
+      return acc;
+    }, {});
+
+    return {
+      id: collection.id,
+      concept: collection.concept,
+      frequency: collection.frequency,
+      collectionDay: collection.collectionDay,
+      totalDebt: collection.totalDebt,
+      currentDebt: collection.currentDebt,
+      installments: collection.installments,
+      currentInstallment: collection.currentInstallment,
+      skippedInstallments: collection.skippedInstallments,
+      createdAt: collection.createdAt,
+      sends: sends.map((send) => ({
+        id: send.id,
+        sentAt: send.sentAt,
+        installmentNumber: send.installmentNumber,
+        amountUsd: send.amountUsd,
+        amountBs: send.amountBs,
+        currency: send.currency,
+        whatsappStatus: send.whatsappStatus ?? 'sent',
+        whatsappStatusAt: send.whatsappStatusAt ?? null,
+        whatsappError: send.whatsappError ?? null,
+        payments: (paymentsBySendId[send.id] ?? []).map((payment) => ({
+          id: payment.id,
+          amount: payment.amount,
+          installmentNumber: payment.installmentNumber,
+          referenceNumber: payment.referenceNumber,
+          screenshotUrl: payment.screenshotUrl ? `payments/${payment.id}/screenshot` : null,
+          status: payment.status,
+          notes: payment.notes,
+          createdAt: payment.createdAt,
+          verifiedAt: payment.verifiedAt,
+        })),
+      })),
     };
   }
 
