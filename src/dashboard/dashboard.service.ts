@@ -78,8 +78,12 @@ export class DashboardService {
     );
     const verifiedPayments = payments.filter((payment) => payment.status === 'verified');
     const todaySends = sends
-      .filter((send) => send.sentAt >= start && send.sentAt < end)
-      .sort((left, right) => right.sentAt.getTime() - left.sentAt.getTime());
+      .map((send) => {
+        const activity = this.todayActivity(send, start, end);
+        return activity ? { send, activity } : null;
+      })
+      .filter((item): item is NonNullable<typeof item> => Boolean(item))
+      .sort((left, right) => right.activity.at.getTime() - left.activity.at.getTime());
     const verifiedToday = verifiedPayments.filter((payment) => this.isSameCaracasDay(payment.verifiedAt, start, end));
     const receivedTodayUsd = verifiedToday.reduce((sum, payment) => {
       return sum + Number(payment.collectionSend?.amountUsd || 0);
@@ -136,7 +140,7 @@ export class DashboardService {
       },
       nextCharge,
       upcoming,
-      todayCharges: todaySends.map((send) => this.toTodayCharge(send)),
+      todayCharges: todaySends.map(({ send, activity }) => this.toTodayCharge(send, activity)),
       attention,
       hasActivity: sends.length > 0 || payments.length > 0,
       hasClients: clients.length > 0,
@@ -206,19 +210,47 @@ export class DashboardService {
     };
   }
 
-  private toTodayCharge(send: CollectionSend) {
+  private todayActivity(
+    send: CollectionSend,
+    start: Date,
+    end: Date,
+  ): { at: Date; kind: 'charge' | 'next_day' | 'two_day' } | null {
+    const candidates: { at: Date; kind: 'charge' | 'next_day' | 'two_day' }[] = [];
+    const sentAt = this.asDate(send.sentAt);
+    const nextDay = this.asDate(send.nextDayFollowupSentAt);
+    const twoDay = this.asDate(send.twoDayFollowupSentAt);
+
+    if (sentAt && this.isSameCaracasDay(sentAt, start, end)) {
+      candidates.push({ at: sentAt, kind: 'charge' });
+    }
+    if (nextDay && this.isSameCaracasDay(nextDay, start, end)) {
+      candidates.push({ at: nextDay, kind: 'next_day' });
+    }
+    if (twoDay && this.isSameCaracasDay(twoDay, start, end)) {
+      candidates.push({ at: twoDay, kind: 'two_day' });
+    }
+
+    return candidates.sort((left, right) => right.at.getTime() - left.at.getTime())[0] ?? null;
+  }
+
+  private toTodayCharge(
+    send: CollectionSend,
+    activity: { at: Date; kind: 'charge' | 'next_day' | 'two_day' },
+  ) {
     const client = send.collection.client;
     const latest = this.latestPayment(send.payments ?? []);
+    const isOriginalCharge = activity.kind === 'charge';
     return {
       id: send.id,
       clientId: send.collection.clientId,
       clientName: `${client.firstName} ${client.lastName ?? ''}`.trim(),
       installmentNumber: send.installmentNumber,
       amountUsd: Number(send.amountUsd),
-      sentAt: send.sentAt,
+      sentAt: activity.at,
+      kind: activity.kind,
       status: latest?.status || 'sent',
-      whatsappStatus: send.whatsappStatus ?? 'sent',
-      whatsappError: send.whatsappError ?? null,
+      whatsappStatus: isOriginalCharge ? (send.whatsappStatus ?? 'sent') : null,
+      whatsappError: isOriginalCharge ? (send.whatsappError ?? null) : null,
     };
   }
 
@@ -240,6 +272,12 @@ export class DashboardService {
 
   private isActive(collection: Collection): boolean {
     return Number(collection.currentDebt) > 0 && collection.currentInstallment <= collection.installments;
+  }
+
+  private asDate(value: Date | string | null | undefined): Date | null {
+    if (!value) return null;
+    const date = value instanceof Date ? value : new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date;
   }
 
   private isSameCaracasDay(value: Date | null | undefined, start: Date, end: Date): boolean {
